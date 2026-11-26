@@ -121,16 +121,599 @@ $htmlProjects = array_values(array_unique(array_merge($workHtmlProjects, $myWork
 sort($htmlProjects, SORT_STRING | SORT_FLAG_CASE);
 
 $applications = [
-    'phpMyAdmin' => 'https://phpmyadmin.pk/',
-    'MailHog' => 'https://mailhog.pk/',
-    'sphinix' => 'https://sphinx.pk/',
-    'Site Manager' => 'https://sitemanager.pk',
+    [
+        'name' => 'phpMyAdmin',
+        'url' => 'https://phpmyadmin.pk/',
+        'icon' => 'bi-database',
+    ],
+    [
+        'name' => 'pgAdmin',
+        'url' => 'https://pgadmin.pk/',
+        'icon' => 'bi-server',
+    ],
+    [
+        'name' => 'Mailpit',
+        'url' => 'https://mailpit.pk/',
+        'icon' => 'bi-envelope-open',
+    ],
+    [
+        'name' => 'MailHog',
+        'url' => 'https://mailhog.pk/',
+        'icon' => 'bi-envelope',
+    ],
+    [
+        'name' => 'sphinix',
+        'url' => 'https://sphinx.pk/',
+        'icon' => 'bi-search',
+    ],
+    [
+        'name' => 'Site Manager',
+        'url' => 'https://sitemanager.pk',
+        'icon' => 'bi-gear-wide-connected',
+    ],
 ];
 
 $apacheDocumentRoot = $_SERVER['DOCUMENT_ROOT'] ?? '';
 $myworkDocumentRoot = realpath($myworkPath) ?: $myworkPath;
 $yiiDocumentRoot = realpath($yiiPath) ?: $yiiPath;
 $workDocumentRoot = realpath($workPath) ?: $workPath;
+
+$formatBytes = static function (int|false $bytes): string {
+    if ($bytes === false || $bytes < 0) {
+        return 'n/a';
+    }
+    $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    $i = 0;
+    $n = (float) $bytes;
+    while ($n >= 1024 && $i < count($units) - 1) {
+        $n /= 1024;
+        $i++;
+    }
+
+    return round($n, $i === 0 ? 0 : 2) . ' ' . $units[$i];
+};
+
+$diskPath = is_dir($projectsRoot) ? $projectsRoot : (__DIR__);
+$diskTotal = @disk_total_space($diskPath);
+$diskFree = @disk_free_space($diskPath);
+$diskUsed = ($diskTotal !== false && $diskFree !== false) ? ($diskTotal - $diskFree) : false;
+
+$osPretty = '';
+if (is_readable('/etc/os-release')) {
+    foreach (file('/etc/os-release', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        if (str_starts_with($line, 'PRETTY_NAME=')) {
+            $osPretty = trim(substr($line, strlen('PRETTY_NAME=')), " \t\"'");
+            break;
+        }
+    }
+}
+
+$phpUser = '';
+if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
+    $pw = @posix_getpwuid(posix_geteuid());
+    if (is_array($pw) && isset($pw['name'])) {
+        $phpUser = (string) $pw['name'];
+    }
+}
+if ($phpUser === '') {
+    $phpUser = get_current_user() ?: (string) (getenv('USER') ?: getenv('USERNAME') ?: '');
+}
+
+$extChecks = ['mysqli', 'pdo_mysql', 'pgsql', 'pdo_pgsql', 'redis', 'curl', 'gd', 'mbstring', 'zip', 'intl', 'opcache', 'openssl', 'soap', 'xml'];
+$extensionsStatus = [];
+foreach ($extChecks as $ext) {
+    $extensionsStatus[$ext] = extension_loaded($ext);
+}
+
+$serverInfoRows = [
+    'Runtime' => [
+        'Web server' => (string) ($_SERVER['SERVER_SOFTWARE'] ?? 'n/a'),
+        'PHP version' => phpversion() . ' (' . PHP_SAPI . ')',
+        'Zend version' => zend_version(),
+        'PHP user' => $phpUser !== '' ? $phpUser : 'n/a',
+        'Hostname' => gethostname() ?: 'n/a',
+        'OS' => $osPretty !== '' ? $osPretty : php_uname('s') . ' ' . php_uname('r'),
+        'Architecture' => php_uname('m'),
+        'Server time' => date('Y-m-d H:i:s T'),
+        'Timezone' => date_default_timezone_get(),
+    ],
+    'Request' => [
+        'Host' => (string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'n/a'),
+        'Server name' => (string) ($_SERVER['SERVER_NAME'] ?? 'n/a'),
+        'Server address' => (string) ($_SERVER['SERVER_ADDR'] ?? 'n/a'),
+        'Server port' => (string) ($_SERVER['SERVER_PORT'] ?? 'n/a'),
+        'HTTPS' => ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
+            || (isset($_SERVER['REQUEST_SCHEME']) && $_SERVER['REQUEST_SCHEME'] === 'https')) ? 'yes' : 'no',
+        'Remote address' => (string) ($_SERVER['REMOTE_ADDR'] ?? 'n/a'),
+        'Request URI' => (string) ($_SERVER['REQUEST_URI'] ?? 'n/a'),
+        'Script filename' => (string) ($_SERVER['SCRIPT_FILENAME'] ?? __FILE__),
+    ],
+    'PHP limits' => [
+        'memory_limit' => (string) ini_get('memory_limit'),
+        'max_execution_time' => (string) ini_get('max_execution_time') . 's',
+        'max_input_time' => (string) ini_get('max_input_time') . 's',
+        'post_max_size' => (string) ini_get('post_max_size'),
+        'upload_max_filesize' => (string) ini_get('upload_max_filesize'),
+        'max_file_uploads' => (string) ini_get('max_file_uploads'),
+        'display_errors' => ((string) ini_get('display_errors') === '1' || strtolower((string) ini_get('display_errors')) === 'on') ? 'On' : 'Off',
+        'Loaded extensions' => (string) count(get_loaded_extensions()),
+    ],
+    'Disk' => [
+        'Path' => $diskPath,
+        'Total' => $formatBytes($diskTotal === false ? false : (int) $diskTotal),
+        'Used' => $formatBytes($diskUsed === false ? false : (int) $diskUsed),
+        'Free' => $formatBytes($diskFree === false ? false : (int) $diskFree),
+    ],
+    'Projects' => [
+        'Work' => (string) count($projectsByCategory['work'] ?? []),
+        'My Work' => $myworkVisible ? (string) count($projectsByCategory['mywork'] ?? []) : 'hidden',
+        'Yii' => $myworkVisible ? (string) count($projectsByCategory['yii'] ?? []) : 'hidden',
+        'HTML bucket' => (string) count($htmlProjects),
+    ],
+];
+
+$pathsInfo = [
+    'Document root (this request)' => $apacheDocumentRoot,
+    'Work' => $workDocumentRoot,
+];
+if ($myworkVisible) {
+    $pathsInfo['My Work'] = $myworkDocumentRoot;
+    if (is_dir($yiiPath)) {
+        $pathsInfo['Yii'] = $yiiDocumentRoot;
+    }
+}
+
+$dockerBin = is_executable('/usr/bin/docker') ? '/usr/bin/docker' : '';
+$dockerSockOk = $dockerBin !== '' && is_readable('/var/run/docker.sock');
+
+$runShell = static function (string $command, int $timeoutSec = 8): string {
+    $wrapped = 'timeout ' . max(1, $timeoutSec) . 's ' . $command . ' 2>/dev/null';
+    $out = @shell_exec($wrapped);
+
+    return is_string($out) ? trim($out) : '';
+};
+
+$parsePortMap = static function (array $ports): array {
+    $mapped = [];
+    foreach ($ports as $containerPort => $bindings) {
+        if (!is_array($bindings) || $bindings === []) {
+            $mapped[] = $containerPort . ' (internal)';
+            continue;
+        }
+        foreach ($bindings as $binding) {
+            $hostIp = (string) ($binding['HostIp'] ?? '');
+            $hostPort = (string) ($binding['HostPort'] ?? '');
+            if ($hostPort === '') {
+                continue;
+            }
+            $prefix = ($hostIp === '' || $hostIp === '0.0.0.0' || $hostIp === '::') ? 'localhost' : $hostIp;
+            $mapped[] = $prefix . ':' . $hostPort . ' → ' . $containerPort;
+        }
+    }
+
+    return $mapped !== [] ? $mapped : ['none'];
+};
+
+$safeEnv = static function (array $envList): array {
+    $out = [];
+    foreach ($envList as $line) {
+        if (!is_string($line) || !str_contains($line, '=')) {
+            continue;
+        }
+        [$k, $v] = explode('=', $line, 2);
+        if ($k === '' || preg_match('/password|secret|token|key|sha256/i', $k)) {
+            continue;
+        }
+        $out[$k] = $v;
+    }
+
+    return $out;
+};
+
+$inspectContainer = static function (string $name) use ($dockerBin, $runShell): ?array {
+    if ($dockerBin === '') {
+        return null;
+    }
+    $raw = $runShell(escapeshellarg($dockerBin) . ' inspect ' . escapeshellarg($name), 6);
+    if ($raw === '') {
+        return null;
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || !isset($decoded[0]) || !is_array($decoded[0])) {
+        return null;
+    }
+
+    return $decoded[0];
+};
+
+$phpContainers = [
+    'php-7.1' => ['label' => 'PHP 7.1', 'icon' => 'bi-filetype-php'],
+    'php-7.3' => ['label' => 'PHP 7.3', 'icon' => 'bi-filetype-php'],
+    'php-8.3' => ['label' => 'PHP 8.3', 'icon' => 'bi-filetype-php'],
+    'php-8.4' => ['label' => 'PHP 8.4', 'icon' => 'bi-filetype-php'],
+];
+
+$infraServices = [
+    'mysql' => [
+        'label' => 'MySQL',
+        'icon' => 'bi-database',
+        'url' => null,
+    ],
+    'phpmyadmin' => [
+        'label' => 'phpMyAdmin (MySQL)',
+        'icon' => 'bi-table',
+        'url' => 'http://localhost:8081/',
+    ],
+    'mariadb' => [
+        'label' => 'MariaDB',
+        'icon' => 'bi-database',
+        'url' => null,
+    ],
+    'phpmyadmin-mariadb' => [
+        'label' => 'phpMyAdmin (MariaDB)',
+        'icon' => 'bi-table',
+        'url' => 'https://phpmyadmin.pk/',
+    ],
+    'postgres' => [
+        'label' => 'PostgreSQL',
+        'icon' => 'bi-database-fill',
+        'url' => null,
+    ],
+    'pgadmin' => [
+        'label' => 'pgAdmin',
+        'icon' => 'bi-server',
+        'url' => 'https://pgadmin.pk/',
+    ],
+    'mailpit' => [
+        'label' => 'Mailpit',
+        'icon' => 'bi-envelope-open',
+        'url' => 'https://mailpit.pk/',
+    ],
+    'mailhog' => [
+        'label' => 'MailHog',
+        'icon' => 'bi-envelope',
+        'url' => 'https://mailhog.pk/',
+    ],
+    'sphinx' => [
+        'label' => 'Sphinx / Manticore',
+        'icon' => 'bi-search',
+        'url' => 'https://sphinx.pk/',
+    ],
+];
+
+$stackCacheFile = sys_get_temp_dir() . '/localhost_pk_stack_info_v1.json';
+$stackCacheTtl = 45;
+$stackItems = [];
+$stackFromCache = false;
+
+if (is_readable($stackCacheFile)) {
+    $cacheRaw = file_get_contents($stackCacheFile);
+    $cacheData = is_string($cacheRaw) ? json_decode($cacheRaw, true) : null;
+    if (
+        is_array($cacheData)
+        && isset($cacheData['generated_at'], $cacheData['items'])
+        && is_array($cacheData['items'])
+        && (time() - (int) $cacheData['generated_at']) < $stackCacheTtl
+    ) {
+        $stackItems = $cacheData['items'];
+        $stackFromCache = true;
+    }
+}
+
+if (!$stackFromCache) {
+    $currentPhpVersion = phpversion();
+    $currentHostname = gethostname() ?: '';
+
+    foreach ($phpContainers as $containerName => $meta) {
+        $inspect = $dockerSockOk ? $inspectContainer($containerName) : null;
+        $status = 'missing';
+        $image = 'n/a';
+        $started = 'n/a';
+        $ip = 'n/a';
+        $ports = ['none'];
+        $details = [];
+
+        if (is_array($inspect)) {
+            $status = (string) ($inspect['State']['Status'] ?? 'unknown');
+            $image = (string) ($inspect['Config']['Image'] ?? 'n/a');
+            $started = (string) ($inspect['State']['StartedAt'] ?? 'n/a');
+            $networks = $inspect['NetworkSettings']['Networks'] ?? [];
+            if (is_array($networks) && $networks !== []) {
+                $firstNet = reset($networks);
+                $ip = is_array($firstNet) ? (string) ($firstNet['IPAddress'] ?? 'n/a') : 'n/a';
+            }
+            $ports = $parsePortMap(is_array($inspect['NetworkSettings']['Ports'] ?? null) ? $inspect['NetworkSettings']['Ports'] : []);
+        }
+
+        $runtimeJson = '';
+        if ($dockerSockOk && $status === 'running') {
+            $phpCode = 'echo json_encode(array('
+                . '"version"=>phpversion(),'
+                . '"sapi"=>php_sapi_name(),'
+                . '"zend"=>zend_version(),'
+                . '"memory"=>ini_get("memory_limit"),'
+                . '"upload"=>ini_get("upload_max_filesize"),'
+                . '"post"=>ini_get("post_max_size"),'
+                . '"max_execution_time"=>ini_get("max_execution_time"),'
+                . '"extensions"=>count(get_loaded_extensions()),'
+                . '"ext_on"=>array_values(array_filter(array("mysqli","pdo_mysql","pgsql","pdo_pgsql","redis","curl","gd","mbstring","zip","intl","opcache","openssl","soap","xml"),"extension_loaded")),'
+                . '"hostname"=>gethostname(),'
+                . '"os"=>php_uname("s")." ".php_uname("r"),'
+                . '"arch"=>php_uname("m"),'
+                . '"time"=>date("Y-m-d H:i:s T")'
+                . '));';
+            $runtimeJson = $runShell(
+                escapeshellarg($dockerBin) . ' exec ' . escapeshellarg($containerName) . ' php -r ' . escapeshellarg($phpCode),
+                10
+            );
+        }
+
+        $runtime = json_decode($runtimeJson, true);
+        if (!is_array($runtime)) {
+            $runtime = [];
+        }
+
+        $versionLabel = (string) ($runtime['version'] ?? ($status === 'missing' ? 'not found' : 'n/a'));
+        $serving = ($status === 'running' && (
+            ($currentHostname !== '' && isset($runtime['hostname']) && (string) $runtime['hostname'] === $currentHostname)
+            || (isset($runtime['version']) && (string) $runtime['version'] === $currentPhpVersion && $containerName === 'php-' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION)
+        ));
+
+        $summaryBits = array_filter([
+            $versionLabel !== 'n/a' && $versionLabel !== 'not found' ? $versionLabel : null,
+            $status,
+            $serving ? 'serving this site' : null,
+        ]);
+
+        $details = [
+            'Container' => $containerName,
+            'Status' => $status,
+            'Image' => $image,
+            'Started' => $started,
+            'IP' => $ip,
+            'Ports' => implode(', ', $ports),
+            'PHP version' => (string) ($runtime['version'] ?? 'n/a'),
+            'SAPI' => (string) ($runtime['sapi'] ?? 'n/a'),
+            'Zend' => (string) ($runtime['zend'] ?? 'n/a'),
+            'Hostname' => (string) ($runtime['hostname'] ?? 'n/a'),
+            'OS' => (string) ($runtime['os'] ?? 'n/a'),
+            'Architecture' => (string) ($runtime['arch'] ?? 'n/a'),
+            'memory_limit' => (string) ($runtime['memory'] ?? 'n/a'),
+            'upload_max_filesize' => (string) ($runtime['upload'] ?? 'n/a'),
+            'post_max_size' => (string) ($runtime['post'] ?? 'n/a'),
+            'max_execution_time' => isset($runtime['max_execution_time']) ? (string) $runtime['max_execution_time'] . 's' : 'n/a',
+            'Loaded extensions' => (string) ($runtime['extensions'] ?? 'n/a'),
+            'Key extensions' => isset($runtime['ext_on']) && is_array($runtime['ext_on']) ? implode(', ', $runtime['ext_on']) : 'n/a',
+            'Container time' => (string) ($runtime['time'] ?? 'n/a'),
+            'Serving this site' => $serving ? 'yes' : 'no',
+        ];
+
+        $stackItems[] = [
+            'id' => $containerName,
+            'group' => 'php',
+            'name' => $meta['label'],
+            'icon' => $meta['icon'],
+            'status' => $status,
+            'summary' => implode(' · ', $summaryBits),
+            'url' => null,
+            'serving' => $serving,
+            'details' => $details,
+        ];
+    }
+
+    foreach ($infraServices as $containerName => $meta) {
+        $inspect = $dockerSockOk ? $inspectContainer($containerName) : null;
+        $status = 'missing';
+        $image = 'n/a';
+        $started = 'n/a';
+        $ip = 'n/a';
+        $ports = ['none'];
+        $env = [];
+        $extra = [];
+
+        if (is_array($inspect)) {
+            $status = (string) ($inspect['State']['Status'] ?? 'unknown');
+            $image = (string) ($inspect['Config']['Image'] ?? 'n/a');
+            $started = (string) ($inspect['State']['StartedAt'] ?? 'n/a');
+            $networks = $inspect['NetworkSettings']['Networks'] ?? [];
+            if (is_array($networks) && $networks !== []) {
+                $firstNet = reset($networks);
+                $ip = is_array($firstNet) ? (string) ($firstNet['IPAddress'] ?? 'n/a') : 'n/a';
+            }
+            $ports = $parsePortMap(is_array($inspect['NetworkSettings']['Ports'] ?? null) ? $inspect['NetworkSettings']['Ports'] : []);
+            $env = $safeEnv(is_array($inspect['Config']['Env'] ?? null) ? $inspect['Config']['Env'] : []);
+        }
+
+        if ($dockerSockOk && $status === 'running') {
+            if ($containerName === 'mysql') {
+                $ver = $runShell(escapeshellarg($dockerBin) . ' exec mysql mysqld --version', 8);
+                $extra['Server version'] = $ver !== '' ? $ver : 'n/a';
+                $extra['Host (Docker)'] = 'mysql:3306';
+                $extra['Host (localhost)'] = 'localhost:3306';
+                if (isset($env['MYSQL_DATABASE'])) {
+                    $extra['Database'] = $env['MYSQL_DATABASE'];
+                }
+                if (isset($env['MYSQL_USER'])) {
+                    $extra['User'] = $env['MYSQL_USER'];
+                }
+            } elseif ($containerName === 'postgres') {
+                $ver = $runShell(escapeshellarg($dockerBin) . ' exec postgres postgres --version', 8);
+                $extra['Server version'] = $ver !== '' ? $ver : 'n/a';
+                $extra['Host (Docker)'] = 'postgres:5432';
+                $extra['Host (localhost)'] = 'localhost:5432';
+                if (isset($env['POSTGRES_DB'])) {
+                    $extra['Database'] = $env['POSTGRES_DB'];
+                }
+                if (isset($env['POSTGRES_USER'])) {
+                    $extra['User'] = $env['POSTGRES_USER'];
+                }
+            } elseif ($containerName === 'phpmyadmin') {
+                $ver = $runShell(escapeshellarg($dockerBin) . ' exec phpmyadmin printenv VERSION', 5);
+                $extra['phpMyAdmin version'] = $ver !== '' ? $ver : 'n/a';
+                $extra['PMA_HOST'] = $env['PMA_HOST'] ?? 'mysql';
+                $extra['Web UI'] = 'http://localhost:8081/';
+                $extra['Note'] = 'MySQL only (no .pk hostname)';
+            } elseif ($containerName === 'mariadb') {
+                $ver = $runShell(escapeshellarg($dockerBin) . ' exec mariadb mariadbd --version', 8);
+                $extra['Server version'] = $ver !== '' ? $ver : 'n/a';
+                $extra['Host (Docker)'] = 'mariadb:3306';
+                $extra['Host (localhost)'] = 'localhost:3307';
+                if (isset($env['MARIADB_DATABASE'])) {
+                    $extra['Database'] = $env['MARIADB_DATABASE'];
+                }
+                if (isset($env['MARIADB_USER'])) {
+                    $extra['User'] = $env['MARIADB_USER'];
+                }
+            } elseif ($containerName === 'phpmyadmin-mariadb') {
+                $ver = $runShell(escapeshellarg($dockerBin) . ' exec phpmyadmin-mariadb printenv VERSION', 5);
+                $extra['phpMyAdmin version'] = $ver !== '' ? $ver : 'n/a';
+                $extra['PMA_HOST'] = $env['PMA_HOST'] ?? 'mariadb';
+                $extra['Web UI'] = 'https://phpmyadmin.pk/';
+                $extra['Direct port'] = 'http://localhost:8088/';
+            } elseif ($containerName === 'pgadmin') {
+                $extra['Default email'] = $env['PGADMIN_DEFAULT_EMAIL'] ?? 'n/a';
+                $extra['Python'] = $env['PYTHON_VERSION'] ?? 'n/a';
+                $extra['Connect Postgres host'] = 'postgres';
+                $extra['Connect Postgres port'] = '5432';
+                $extra['Web UI'] = 'https://pgadmin.pk/';
+                $extra['Direct port'] = 'http://localhost:8082/';
+            } elseif ($containerName === 'mailpit') {
+                $extra['SMTP'] = 'mailpit:1025 / localhost:1025';
+                $extra['Web UI'] = 'https://mailpit.pk/';
+                $extra['Direct port'] = 'http://localhost:8025/';
+            } elseif ($containerName === 'mailhog') {
+                $extra['SMTP'] = 'mailhog:1025 / localhost:1026';
+                $extra['Web UI'] = 'https://mailhog.pk/';
+                $extra['Direct port'] = 'http://localhost:8026/';
+            } elseif ($containerName === 'sphinx') {
+                $ver = $runShell(escapeshellarg($dockerBin) . ' exec sphinx searchd -v', 8);
+                $firstLine = $ver !== '' ? strtok($ver, "\n") : 'n/a';
+                $extra['Searchd version'] = is_string($firstLine) ? $firstLine : 'n/a';
+                $extra['SQL port'] = 'localhost:9306';
+                $extra['Binary port'] = 'localhost:9312';
+                $extra['Web UI'] = 'https://sphinx.pk/';
+            }
+        }
+
+        $versionHint = $extra['Server version']
+            ?? $extra['phpMyAdmin version']
+            ?? $extra['Searchd version']
+            ?? ($image !== 'n/a' ? $image : null);
+        if (is_string($versionHint) && strlen($versionHint) > 48) {
+            $versionHint = substr($versionHint, 0, 45) . '…';
+        }
+
+        $summaryBits = array_filter([
+            is_string($versionHint) ? $versionHint : null,
+            $status,
+        ]);
+
+        $details = array_merge([
+            'Container' => $containerName,
+            'Status' => $status,
+            'Image' => $image,
+            'Started' => $started,
+            'IP' => $ip,
+            'Ports' => implode(', ', $ports),
+        ], $extra);
+
+        foreach ($env as $k => $v) {
+            if (!isset($details[$k])) {
+                $details[$k] = $v;
+            }
+        }
+
+        $stackItems[] = [
+            'id' => $containerName,
+            'group' => 'service',
+            'name' => $meta['label'],
+            'icon' => $meta['icon'],
+            'status' => $status,
+            'summary' => implode(' · ', $summaryBits),
+            'url' => $meta['url'],
+            'serving' => false,
+            'details' => $details,
+        ];
+    }
+
+    if (!$dockerSockOk) {
+        array_unshift($stackItems, [
+            'id' => 'docker-unavailable',
+            'group' => 'note',
+            'name' => 'Docker API',
+            'icon' => 'bi-exclamation-triangle',
+            'status' => 'unknown',
+            'summary' => 'Docker socket unavailable from this PHP process',
+            'url' => null,
+            'serving' => false,
+            'details' => [
+                'Note' => 'Stack probes need /var/run/docker.sock (available on php-8.3 / php-8.4). Showing this-request info only.',
+            ],
+        ]);
+    }
+
+    @file_put_contents(
+        $stackCacheFile,
+        json_encode(['generated_at' => time(), 'items' => $stackItems], JSON_UNESCAPED_SLASHES)
+    );
+}
+
+$thisRequestDetails = [];
+foreach ($serverInfoRows as $section => $rows) {
+    foreach ($rows as $label => $value) {
+        $thisRequestDetails[$section . ' · ' . $label] = (string) $value;
+    }
+}
+foreach ($pathsInfo as $label => $value) {
+    $thisRequestDetails['Paths · ' . $label] = (string) $value;
+}
+$extOn = [];
+$extOff = [];
+foreach ($extensionsStatus as $ext => $loaded) {
+    if ($loaded) {
+        $extOn[] = $ext;
+    } else {
+        $extOff[] = $ext;
+    }
+}
+$thisRequestDetails['Extensions · on'] = $extOn !== [] ? implode(', ', $extOn) : 'none';
+$thisRequestDetails['Extensions · off'] = $extOff !== [] ? implode(', ', $extOff) : 'none';
+
+array_unshift($stackItems, [
+    'id' => 'this-request',
+    'group' => 'request',
+    'name' => 'This request',
+    'icon' => 'bi-activity',
+    'status' => 'running',
+    'summary' => 'PHP ' . phpversion() . ' · ' . (string) ($_SERVER['SERVER_SOFTWARE'] ?? 'web'),
+    'url' => 'phpinfo.php',
+    'serving' => true,
+    'details' => $thisRequestDetails,
+]);
+
+$stackByGroup = [
+    'request' => [],
+    'php' => [],
+    'service' => [],
+    'note' => [],
+];
+foreach ($stackItems as $item) {
+    $group = (string) ($item['group'] ?? 'service');
+    if (!isset($stackByGroup[$group])) {
+        $stackByGroup[$group] = [];
+    }
+    $stackByGroup[$group][] = $item;
+}
+
+$stackStatusClass = static function (string $status): string {
+    return match ($status) {
+        'running' => 'text-bg-success',
+        'exited', 'dead', 'missing' => 'text-bg-danger',
+        'paused', 'restarting', 'created' => 'text-bg-warning',
+        default => 'text-bg-secondary',
+    };
+};
 
 ?>
 <!DOCTYPE html>
@@ -217,6 +800,22 @@ $workDocumentRoot = realpath($workPath) ?: $workPath;
             min-height: 60vh;
             border: 0;
         }
+        .stack-summary-card {
+            text-align: left;
+            border: 1px solid rgba(0, 0, 0, 0.08);
+            background: #fff;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .stack-summary-card:hover,
+        .stack-summary-card:focus-visible {
+            border-color: #087762;
+            box-shadow: 0 0.25rem 0.75rem rgba(8, 119, 98, 0.12);
+        }
+        .stack-summary-card .stack-summary-text {
+            color: #6c757d;
+            font-size: 0.8125rem;
+            line-height: 1.35;
+        }
     </style>
     <script>
         function filterItems() {
@@ -260,11 +859,14 @@ $workDocumentRoot = realpath($workPath) ?: $workPath;
                 <img src="https://cdn-icons-png.flaticon.com/512/25/25694.png" alt="Home" width="24"> Home
             </a>
             <a class="d-block js-sidebar-top-toggle" data-bs-toggle="collapse" href="#applications" role="button" aria-expanded="false">
-                🛠 Applications
+                <i class="bi bi-grid-3x3-gap-fill" aria-hidden="true"></i> Applications
             </a>
             <div class="collapse show submenu" id="applications">
-                <?php foreach ($applications as $name => $url): ?>
-                    <a href="<?= htmlspecialchars($url) ?>" target="_blank"> 🖥 <?= htmlspecialchars($name) ?> </a>
+                <?php foreach ($applications as $app): ?>
+                    <a href="<?= htmlspecialchars($app['url']) ?>" target="_blank" rel="noopener">
+                        <i class="bi <?= htmlspecialchars($app['icon']) ?>" aria-hidden="true"></i>
+                        <?= htmlspecialchars($app['name']) ?>
+                    </a>
                 <?php endforeach; ?>
             </div>
             <a class="d-block collapsed js-sidebar-top-toggle" data-bs-toggle="collapse" href="#projects" role="button" aria-expanded="true">
@@ -342,7 +944,7 @@ $workDocumentRoot = realpath($workPath) ?: $workPath;
             <?php } ?>
             <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                 <div class="d-flex flex-wrap gap-2">
-                    <a href="https://sitemanager.pk" class="btn btn-warning" target="_blank" rel="noopener">
+                    <a href="https://tracker.pmtechlab.pk/login" class="btn btn-warning" target="_blank" rel="noopener">
                         <i class="bi bi-gear-fill" aria-hidden="true"></i> Manage project
                     </a>
                     <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#readmeModal">
@@ -356,8 +958,11 @@ $workDocumentRoot = realpath($workPath) ?: $workPath;
                 <div class="card-header" data-bs-toggle="collapse" href="#dashboard-applications" role="button">Applications</div>
                 <div class="collapse show" id="dashboard-applications">
                     <div class="card-body">
-                        <?php foreach ($applications as $name => $url): ?>
-                            <a href="<?= htmlspecialchars($url) ?>" class="btn btn-success mb-2" target="_blank">🖥 <?= htmlspecialchars($name) ?></a>
+                        <?php foreach ($applications as $app): ?>
+                            <a href="<?= htmlspecialchars($app['url']) ?>" class="btn btn-success mb-2" target="_blank" rel="noopener">
+                                <i class="bi <?= htmlspecialchars($app['icon']) ?>" aria-hidden="true"></i>
+                                <?= htmlspecialchars($app['name']) ?>
+                            </a>
                         <?php endforeach; ?>
                     </div>
                 </div>
@@ -443,22 +1048,61 @@ $workDocumentRoot = realpath($workPath) ?: $workPath;
                 </div>
             </div>
             <div class="card mb-3">
-                <div class="card-header" data-bs-toggle="collapse" href="#dashboard-serverinfo" role="button">Server Info</div>
+                <div class="card-header d-flex justify-content-between align-items-center" data-bs-toggle="collapse" href="#dashboard-serverinfo" role="button">
+                    <span>Server Info</span>
+                    <span class="d-flex align-items-center gap-2">
+                        <?php if ($stackFromCache) { ?>
+                            <span class="badge text-bg-light text-muted border">cached</span>
+                        <?php } ?>
+                        <a class="small text-decoration-none" title="phpinfo()" href="phpinfo.php" target="_blank" rel="noopener" onclick="event.stopPropagation()">phpinfo()</a>
+                    </span>
+                </div>
                 <div class="collapse show" id="dashboard-serverinfo">
                     <div class="card-body">
-                        <span class="server_info"> <?= htmlspecialchars($_SERVER['SERVER_SOFTWARE'] ?? '', ENT_QUOTES, 'UTF-8') ?> </span><br>
-                        <a title="phpinfo()" href="phpinfo.php" target="_blank">PHP version: <?= htmlspecialchars(phpversion(), ENT_QUOTES, 'UTF-8') ?></a><br>
-                        <strong>Document root (this request)</strong><br>
-                        <code class="d-inline-block mb-2"><?= htmlspecialchars($apacheDocumentRoot, ENT_QUOTES, 'UTF-8') ?></code><br>
-                        <?php if ($myworkVisible) { ?>
-                        <strong>My Work</strong><br>
-                        <code class="d-inline-block mb-1"><?= htmlspecialchars($myworkDocumentRoot, ENT_QUOTES, 'UTF-8') ?></code><br>
-                        <?php if (is_dir($yiiPath)) { ?>
-                        <code class="d-inline-block mb-2"><?= htmlspecialchars($yiiDocumentRoot, ENT_QUOTES, 'UTF-8') ?></code><br>
+                        <p class="text-muted small mb-3">Click a card for detailed information.</p>
+                        <?php
+                        $groupTitles = [
+                            'request' => 'Current request',
+                            'php' => 'PHP runtimes',
+                            'service' => 'Infrastructure',
+                            'note' => 'Notes',
+                        ];
+                        foreach ($groupTitles as $groupKey => $groupTitle) {
+                            $items = $stackByGroup[$groupKey] ?? [];
+                            if ($items === []) {
+                                continue;
+                            }
+                            ?>
+                            <h6 class="text-muted text-uppercase small fw-semibold mb-2<?= $groupKey === 'request' ? '' : ' mt-3' ?>"><?= htmlspecialchars($groupTitle, ENT_QUOTES, 'UTF-8') ?></h6>
+                            <div class="row g-2 mb-1">
+                                <?php foreach ($items as $item) {
+                                    $itemId = (string) ($item['id'] ?? '');
+                                    $itemStatus = (string) ($item['status'] ?? 'unknown');
+                                    ?>
+                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <button
+                                            type="button"
+                                            class="stack-summary-card btn w-100 h-100 p-3"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#stackInfoModal"
+                                            data-stack-id="<?= htmlspecialchars($itemId, ENT_QUOTES, 'UTF-8') ?>"
+                                        >
+                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                                <span class="fw-semibold">
+                                                    <i class="bi <?= htmlspecialchars((string) ($item['icon'] ?? 'bi-info-circle'), ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i>
+                                                    <?= htmlspecialchars((string) ($item['name'] ?? $itemId), ENT_QUOTES, 'UTF-8') ?>
+                                                </span>
+                                                <span class="badge <?= htmlspecialchars($stackStatusClass($itemStatus), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($itemStatus, ENT_QUOTES, 'UTF-8') ?></span>
+                                            </div>
+                                            <div class="stack-summary-text"><?= htmlspecialchars((string) ($item['summary'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                                            <?php if (!empty($item['serving'])) { ?>
+                                                <div class="mt-2"><span class="badge text-bg-primary">active</span></div>
+                                            <?php } ?>
+                                        </button>
+                                    </div>
+                                <?php } ?>
+                            </div>
                         <?php } ?>
-                        <?php } ?>
-                        <strong>Work</strong><br>
-                        <code class="d-inline-block"><?= htmlspecialchars($workDocumentRoot, ENT_QUOTES, 'UTF-8') ?></code>
                     </div>
                 </div>
             </div>
@@ -508,18 +1152,109 @@ $workDocumentRoot = realpath($workPath) ?: $workPath;
         </div>
     </div>
 
+    <div class="modal fade" id="stackInfoModal" tabindex="-1" aria-labelledby="stackInfoModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="stackInfoModalLabel">Stack details</h2>
+                    <div class="d-flex align-items-center gap-2">
+                        <a id="stackInfoModalLink" class="btn btn-sm btn-outline-primary d-none" href="#" target="_blank" rel="noopener">Open</a>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                </div>
+                <div class="modal-body">
+                    <p id="stackInfoModalSummary" class="text-muted small"></p>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <tbody id="stackInfoModalBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="application/json" id="stackInfoData"><?=
+        htmlspecialchars(
+            json_encode(
+                array_column($stackItems, null, 'id'),
+                JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            ) ?: '{}',
+            ENT_NOQUOTES,
+            'UTF-8'
+        )
+    ?></script>
+
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             var readmeModal = document.getElementById('readmeModal');
             var readmeFrame = document.getElementById('readmePreviewFrame');
-            if (!readmeModal || !readmeFrame) {
-                return;
+            if (readmeModal && readmeFrame) {
+                readmeModal.addEventListener('show.bs.modal', function () {
+                    if (readmeFrame.getAttribute('src') === 'about:blank') {
+                        readmeFrame.setAttribute('src', readmeFrame.getAttribute('data-src') || 'readme.php?embed=1');
+                    }
+                });
             }
-            readmeModal.addEventListener('show.bs.modal', function () {
-                if (readmeFrame.getAttribute('src') === 'about:blank') {
-                    readmeFrame.setAttribute('src', readmeFrame.getAttribute('data-src') || 'readme.php?embed=1');
+
+            var stackDataEl = document.getElementById('stackInfoData');
+            var stackModal = document.getElementById('stackInfoModal');
+            var stackTitle = document.getElementById('stackInfoModalLabel');
+            var stackSummary = document.getElementById('stackInfoModalSummary');
+            var stackBody = document.getElementById('stackInfoModalBody');
+            var stackLink = document.getElementById('stackInfoModalLink');
+            var stackMap = {};
+            if (stackDataEl) {
+                try {
+                    stackMap = JSON.parse(stackDataEl.textContent || '{}') || {};
+                } catch (e) {
+                    stackMap = {};
                 }
-            });
+            }
+
+            if (stackModal && stackBody) {
+                stackModal.addEventListener('show.bs.modal', function (event) {
+                    var trigger = event.relatedTarget;
+                    var id = trigger && trigger.getAttribute ? trigger.getAttribute('data-stack-id') : '';
+                    var item = (id && stackMap[id]) ? stackMap[id] : null;
+                    if (!item) {
+                        stackTitle.textContent = 'Stack details';
+                        stackSummary.textContent = 'No details available.';
+                        stackBody.innerHTML = '';
+                        stackLink.classList.add('d-none');
+                        return;
+                    }
+
+                    stackTitle.textContent = item.name || id;
+                    stackSummary.textContent = item.summary || '';
+                    stackBody.innerHTML = '';
+                    var details = item.details || {};
+                    Object.keys(details).forEach(function (label) {
+                        var tr = document.createElement('tr');
+                        var th = document.createElement('th');
+                        th.scope = 'row';
+                        th.className = 'bg-body-secondary bg-opacity-25';
+                        th.style.width = '14rem';
+                        th.textContent = label;
+                        var td = document.createElement('td');
+                        var code = document.createElement('code');
+                        code.className = 'text-break user-select-all';
+                        code.textContent = String(details[label]);
+                        td.appendChild(code);
+                        tr.appendChild(th);
+                        tr.appendChild(td);
+                        stackBody.appendChild(tr);
+                    });
+
+                    if (item.url) {
+                        stackLink.href = item.url;
+                        stackLink.textContent = item.url.indexOf('phpinfo') !== -1 ? 'phpinfo()' : 'Open';
+                        stackLink.classList.remove('d-none');
+                    } else {
+                        stackLink.classList.add('d-none');
+                    }
+                });
+            }
         });
     </script>
 
