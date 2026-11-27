@@ -698,8 +698,14 @@ $stackByGroup = [
     'service' => [],
     'note' => [],
 ];
+$missingStackItems = [];
 foreach ($stackItems as $item) {
     $group = (string) ($item['group'] ?? 'service');
+    $status = (string) ($item['status'] ?? 'unknown');
+    if (($group === 'php' || $group === 'service') && $status === 'missing') {
+        $missingStackItems[] = $item;
+        continue;
+    }
     if (!isset($stackByGroup[$group])) {
         $stackByGroup[$group] = [];
     }
@@ -1061,6 +1067,36 @@ $stackStatusClass = static function (string $status): string {
                     <div class="card-body">
                         <p class="text-muted small mb-3">Click a card for detailed information.</p>
                         <?php
+                        $renderStackCards = static function (array $items) use ($stackStatusClass): void {
+                            foreach ($items as $item) {
+                                $itemId = (string) ($item['id'] ?? '');
+                                $itemStatus = (string) ($item['status'] ?? 'unknown');
+                                ?>
+                                <div class="col-12 col-md-6 col-xl-4">
+                                    <button
+                                        type="button"
+                                        class="stack-summary-card btn w-100 h-100 p-3"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#stackInfoModal"
+                                        data-stack-id="<?= htmlspecialchars($itemId, ENT_QUOTES, 'UTF-8') ?>"
+                                    >
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                            <span class="fw-semibold">
+                                                <i class="bi <?= htmlspecialchars((string) ($item['icon'] ?? 'bi-info-circle'), ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i>
+                                                <?= htmlspecialchars((string) ($item['name'] ?? $itemId), ENT_QUOTES, 'UTF-8') ?>
+                                            </span>
+                                            <span class="badge <?= htmlspecialchars($stackStatusClass($itemStatus), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($itemStatus, ENT_QUOTES, 'UTF-8') ?></span>
+                                        </div>
+                                        <div class="stack-summary-text"><?= htmlspecialchars((string) ($item['summary'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                                        <?php if (!empty($item['serving'])) { ?>
+                                            <div class="mt-2"><span class="badge text-bg-primary">active</span></div>
+                                        <?php } ?>
+                                    </button>
+                                </div>
+                                <?php
+                            }
+                        };
+
                         $groupTitles = [
                             'request' => 'Current request',
                             'php' => 'PHP runtimes',
@@ -1075,32 +1111,20 @@ $stackStatusClass = static function (string $status): string {
                             ?>
                             <h6 class="text-muted text-uppercase small fw-semibold mb-2<?= $groupKey === 'request' ? '' : ' mt-3' ?>"><?= htmlspecialchars($groupTitle, ENT_QUOTES, 'UTF-8') ?></h6>
                             <div class="row g-2 mb-1">
-                                <?php foreach ($items as $item) {
-                                    $itemId = (string) ($item['id'] ?? '');
-                                    $itemStatus = (string) ($item['status'] ?? 'unknown');
-                                    ?>
-                                    <div class="col-12 col-md-6 col-xl-4">
-                                        <button
-                                            type="button"
-                                            class="stack-summary-card btn w-100 h-100 p-3"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#stackInfoModal"
-                                            data-stack-id="<?= htmlspecialchars($itemId, ENT_QUOTES, 'UTF-8') ?>"
-                                        >
-                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
-                                                <span class="fw-semibold">
-                                                    <i class="bi <?= htmlspecialchars((string) ($item['icon'] ?? 'bi-info-circle'), ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i>
-                                                    <?= htmlspecialchars((string) ($item['name'] ?? $itemId), ENT_QUOTES, 'UTF-8') ?>
-                                                </span>
-                                                <span class="badge <?= htmlspecialchars($stackStatusClass($itemStatus), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($itemStatus, ENT_QUOTES, 'UTF-8') ?></span>
-                                            </div>
-                                            <div class="stack-summary-text"><?= htmlspecialchars((string) ($item['summary'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
-                                            <?php if (!empty($item['serving'])) { ?>
-                                                <div class="mt-2"><span class="badge text-bg-primary">active</span></div>
-                                            <?php } ?>
-                                        </button>
-                                    </div>
-                                <?php } ?>
+                                <?php $renderStackCards($items); ?>
+                            </div>
+                        <?php } ?>
+                        <?php if ($missingStackItems !== []) { ?>
+                            <div class="mt-3 pt-3 border-top">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="showMissingContainers">
+                                    <label class="form-check-label text-muted text-uppercase small fw-semibold" for="showMissingContainers">
+                                        Show missing (<?= count($missingStackItems) ?>)
+                                    </label>
+                                </div>
+                                <div id="missingContainersRow" class="row g-2 mt-2 d-none">
+                                    <?php $renderStackCards($missingStackItems); ?>
+                                </div>
                             </div>
                         <?php } ?>
                     </div>
@@ -1254,6 +1278,16 @@ $stackStatusClass = static function (string $status): string {
                         stackLink.classList.add('d-none');
                     }
                 });
+            }
+
+            var showMissingEl = document.getElementById('showMissingContainers');
+            var missingRowEl = document.getElementById('missingContainersRow');
+            if (showMissingEl && missingRowEl) {
+                var syncMissingVisibility = function () {
+                    missingRowEl.classList.toggle('d-none', !showMissingEl.checked);
+                };
+                showMissingEl.addEventListener('change', syncMissingVisibility);
+                syncMissingVisibility();
             }
         });
     </script>
